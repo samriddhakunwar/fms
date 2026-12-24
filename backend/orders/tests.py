@@ -159,6 +159,50 @@ class OrderApiTests(APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    # Stock limit
+    def _post_quantities(self, *quantities):
+        self._login("admin_user")
+        return self.client.post(
+            reverse("order-list"),
+            {
+                "customer_name": "Ram Traders",
+                "items_input": [
+                    {"product": self.chair.id, "quantity": q} for q in quantities
+                ],
+            },
+            format="json",
+        )
+
+    def test_order_for_more_than_stock_is_rejected(self):
+        response = self._post_quantities(51)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            response.data["items_input"],
+            ["Only 50 units of 'Chair' in stock; you ordered 51."],
+        )
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_order_for_exactly_the_stock_is_accepted(self):
+        response = self._post_quantities(50)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_lines_of_the_same_product_are_added_up(self):
+        response = self._post_quantities(30, 21)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("items_input", response.data)
+
+    def test_editing_an_order_above_stock_is_rejected(self):
+        order = self._create_order(quantity=4)
+        self._login("admin_user")
+        response = self.client.patch(
+            reverse("order-detail", args=[order.id]),
+            {"items_input": [{"product": self.chair.id, "quantity": 51}]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("items_input", response.data)
+        self.assertEqual(order.items.get().quantity, 4)
+
     def test_anonymous_cannot_list_orders(self):
         response = self.client.get(reverse("order-list"))
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)

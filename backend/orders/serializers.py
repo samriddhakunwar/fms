@@ -1,3 +1,5 @@
+from collections import Counter
+
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
@@ -111,6 +113,20 @@ class OrderSerializer(serializers.ModelSerializer):
     def validate_items_input(self, value):
         if not value:
             raise serializers.ValidationError("An order must include at least one item.")
+
+        # Lines may repeat a product, so compare its total with the stock.
+        ordered = Counter()
+        for item in value:
+            ordered[item["product"]] += item["quantity"]
+        errors = [
+            f"Only {product.quantity_in_stock} "
+            f"unit{'' if product.quantity_in_stock == 1 else 's'} of "
+            f"'{product.product_name}' in stock; you ordered {quantity}."
+            for product, quantity in ordered.items()
+            if quantity > product.quantity_in_stock
+        ]
+        if errors:
+            raise serializers.ValidationError(errors)
         return value
 
     def validate(self, attrs):

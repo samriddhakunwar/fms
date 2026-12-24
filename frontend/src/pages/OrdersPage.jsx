@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ConfirmModal, Modal, SearchInput, StatusRow } from "../components/ui";
+import { ConfirmModal, FieldError, Modal, SearchInput, StatusRow } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import useLiveList from "../hooks/useLiveList";
 import useLineItems from "../hooks/useLineItems";
@@ -45,7 +45,7 @@ export default function OrdersPage() {
   const [expectedDate, setExpectedDate] = useState("");
   const [orderStatus, setOrderStatus] = useState("PENDING");
   const [notes, setNotes] = useState("");
-  const { lines, total, lineSubtotal, reset, updateLine, addLine, removeLine } =
+  const { lines, total, productById, lineSubtotal, reset, updateLine, addLine, removeLine } =
     useLineItems(products);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -68,7 +68,17 @@ export default function OrdersPage() {
     loadProducts();
   }, []);
 
+  const stockOf = (line) => productById(line.product)?.quantity_in_stock;
+  // Lines may repeat a product, so compare its total across lines with the stock.
+  const orderedOf = (line) =>
+    lines.reduce(
+      (sum, other) => (other.product === line.product ? sum + Number(other.quantity) : sum),
+      0
+    );
+  const isOverStock = (line) => orderedOf(line) > stockOf(line);
+
   const openForm = (order) => {
+    loadProducts(); // Stock may have changed since the page loaded.
     setEditingId(order?.id ?? null);
     setCustomerName(order?.customer_name ?? "");
     setExpectedDate(order?.expected_delivery_date || "");
@@ -282,7 +292,7 @@ export default function OrdersPage() {
           onClose={() => setShowForm(false)}
           onSubmit={handleSubmit}
           large
-          saving={saving}
+          saving={saving || lines.some(isOverStock)}
           submitLabel={saving ? "Saving…" : editingId ? "Save Changes" : "Place Order"}
         >
           {formError && <div className="alert alert-danger py-2">{formError}</div>}
@@ -366,10 +376,18 @@ export default function OrdersPage() {
                     <input
                       type="number"
                       min="1"
+                      max={stockOf(line)}
                       className="form-control"
                       aria-label="Quantity"
                       value={line.quantity}
                       onChange={(e) => updateLine(index, "quantity", e.target.value)}
+                    />
+                    <FieldError
+                      errors={
+                        isOverStock(line) && [
+                          `Only ${stockOf(line)} in stock; you ordered ${orderedOf(line)}.`,
+                        ]
+                      }
                     />
                   </td>
                   <td>{lineSubtotal(line).toFixed(2)}</td>
@@ -411,7 +429,7 @@ export default function OrdersPage() {
           </div>
           <p className="text-muted small text-end mb-0">
             Ordering does not move stock — that happens when the order
-            is fulfilled.
+            is fulfilled. The quantity can&apos;t be more than what&apos;s in stock.
           </p>
         </Modal>
       )}
