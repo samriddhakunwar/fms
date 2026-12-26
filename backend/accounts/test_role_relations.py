@@ -140,12 +140,9 @@ class ManagerStaffTests(RoleTestCase):
         response = self.client.get(reverse("staff-list"), {"manager": "bogus"})
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
-    def test_manager_me_returns_own_details_and_team(self):
+    def test_manager_me_returns_own_details(self):
         self.manager_profile.created_by_admin = self.admin_profile
         self.manager_profile.save()
-        mine = self.staff("Mine", self.manager_profile)
-        self.staff("Theirs", self.other_manager.manager_profile)
-        self.staff("Nobody's", None)
 
         self.login(self.manager)
         # An id in the query string must not change whose profile is returned.
@@ -158,31 +155,17 @@ class ManagerStaffTests(RoleTestCase):
             {
                 "username", "first_name", "last_name", "email", "phone_number", "role",
                 "date_joined", "last_login", "created_at", "created_by_admin_name",
-                "team", "team_count",
             },
         )
         self.assertEqual(response.data["username"], "manager_user")
         self.assertEqual(response.data["role"], "MANAGER")
         self.assertEqual(response.data["created_by_admin_name"], "admin_user")
         self.assertIsNotNone(response.data["last_login"])
-        self.assertEqual(response.data["team_count"], 1)
-        self.assertEqual(
-            response.data["team"],
-            [
-                {
-                    "id": mine.pk,
-                    "full_name": "Mine",
-                    "designation": mine.designation,
-                    "status": mine.status,
-                }
-            ],
-        )
 
-    def test_manager_me_without_a_creator_or_team(self):
+    def test_manager_me_without_a_creator(self):
         self.login(self.manager)
         response = self.client.get(reverse("manager-account-me"))
         self.assertIsNone(response.data["created_by_admin_name"])
-        self.assertEqual((response.data["team"], response.data["team_count"]), ([], 0))
 
     def test_manager_me_is_for_managers_only(self):
         url = reverse("manager-account-me")

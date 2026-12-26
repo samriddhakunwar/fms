@@ -65,45 +65,6 @@ export default function ManagerProfile() {
               </div>
             </div>
           </div>
-
-          <div className="col-12 col-lg-6">
-            <div className="card shadow-sm h-100">
-              <div className="card-body">
-                <h5 className="mb-3">My Team ({profile.team_count})</h5>
-
-                {profile.team.length === 0 ? (
-                  <p className="text-muted mb-0">No staff assigned yet</p>
-                ) : (
-                  <table className="table table-sm align-middle mb-0">
-                    <thead>
-                      <tr>
-                        <th>Name</th>
-                        <th>Designation</th>
-                        <th>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {profile.team.map((member) => (
-                        <tr key={member.id}>
-                          <td>{member.full_name}</td>
-                          <td>{member.designation}</td>
-                          <td>
-                            <span
-                              className={`badge ${
-                                member.status === "ACTIVE" ? "bg-success" : "bg-secondary"
-                              }`}
-                            >
-                              {member.status === "ACTIVE" ? "Active" : "Inactive"}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
-          </div>
         </div>
       )}
     </>
