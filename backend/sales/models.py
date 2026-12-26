@@ -46,7 +46,7 @@ class Sale(models.Model):
             "without it."
         ),
     )
-    # Admins and Managers both record and change sales; at most one of each
+    # Admins and Managers both record and edit sales; at most one of each
     # admin / manager pair is set.
     created_by_admin = models.ForeignKey(
         "accounts.AdminProfile",

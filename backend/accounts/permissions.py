@@ -17,6 +17,13 @@ class IsAdmin(BasePermission):
         return _role(request) == User.Role.ADMIN
 
 
+class IsManager(BasePermission):
+    message = "Only Manager users may perform this action."
+
+    def has_permission(self, request, view):
+        return _role(request) == User.Role.MANAGER
+
+
 class IsStaff(BasePermission):
     message = "Only Staff users may perform this action."
 
@@ -25,12 +32,24 @@ class IsStaff(BasePermission):
 
 
 class IsAdminOrManager(BasePermission):
-    """Full access for both roles: sales, reports, fulfilling orders."""
+    """Full access for both roles: reports, fulfilling orders."""
 
     message = "Only Admin or Manager users may perform this action."
 
     def has_permission(self, request, view):
         return _role(request) in (User.Role.ADMIN, User.Role.MANAGER)
+
+
+class IsAdminOrManagerNoDelete(BasePermission):
+    """Admin full access, Manager everything except delete: sales."""
+
+    message = "Managers may not delete this."
+
+    def has_permission(self, request, view):
+        role = _role(request)
+        if role == User.Role.ADMIN:
+            return True
+        return role == User.Role.MANAGER and request.method != "DELETE"
 
 
 class IsAdminManagerOrStaff(BasePermission):

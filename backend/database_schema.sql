@@ -52,7 +52,8 @@
 --                                     (customer_order_created_by_one_role)
 --     (replaces the old created_by_id -> `user`; orders/0004 copied it by role)
 --
---   Admin, Manager: add / view / update / delete sales
+--   Admin: add / view / update / delete sales;
+--   Manager: add / view / update sales
 --     `sale`.`created_by_admin_id` -> `admin`,
 --     `sale`.`created_by_manager_id` -> `manager`      (sale_created_by_one_role)
 --     `sale`.`updated_by_admin_id` -> `admin`,

@@ -277,7 +277,7 @@ class SaleApiTests(APITestCase):
         self.chair.refresh_from_db()
         self.assertEqual(self.chair.quantity_in_stock, 45)
 
-    def test_manager_can_read_create_edit_and_delete_sales(self):
+    def test_manager_can_read_create_and_edit_but_not_delete_sales(self):
         User.objects.create_user(
             username="manager_user", password=self.password, role=User.Role.MANAGER
         )
@@ -303,8 +303,15 @@ class SaleApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["sold_to"], "Renamed Ltd.")
 
+        self.assertEqual(self.client.delete(url).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(Sale.objects.filter(pk=sale_id).exists())
+        self.chair.refresh_from_db()
+        self.assertEqual(self.chair.quantity_in_stock, 48)
+
+        # An Admin can delete that same sale, and the stock comes back.
+        self.client.logout()
+        self._login_admin()
         self.assertEqual(self.client.delete(url).status_code, status.HTTP_204_NO_CONTENT)
-        self.assertFalse(Sale.objects.exists())
         self.chair.refresh_from_db()
         self.assertEqual(self.chair.quantity_in_stock, 50)
 

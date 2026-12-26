@@ -104,3 +104,40 @@ class ManagerAccountSerializer(RoleAccountSerializer):
 
     class Meta(RoleAccountSerializer.Meta):
         fields = RoleAccountSerializer.Meta.fields + ["created_by_admin_name"]
+
+
+class ManagerProfileSerializer(serializers.ModelSerializer):
+    """A Manager's own profile and team, read-only."""
+
+    created_at = serializers.DateTimeField(source="manager_profile.created_at")
+    created_by_admin_name = serializers.StringRelatedField(
+        source="manager_profile.created_by_admin"
+    )
+    team = serializers.SerializerMethodField()
+    team_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "username",
+            "first_name",
+            "last_name",
+            "email",
+            "phone_number",
+            "role",
+            "date_joined",
+            "last_login",
+            "created_at",
+            "created_by_admin_name",
+            "team",
+            "team_count",
+        ]
+        read_only_fields = fields
+
+    def get_team(self, obj):
+        return list(
+            obj.manager_profile.staff_members.values("id", "full_name", "designation", "status")
+        )
+
+    def get_team_count(self, obj):
+        return obj.manager_profile.staff_members.count()

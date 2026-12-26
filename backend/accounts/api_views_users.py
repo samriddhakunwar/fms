@@ -1,13 +1,16 @@
 from rest_framework import viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
 
 from fms.actor import admin_of
 from fms.search import PrefixSearchFilter
 
 from .models import User
-from .permissions import IsAdmin
+from .permissions import IsAdmin, IsManager
 from .serializers import (
     AdminAccountSerializer,
     ManagerAccountSerializer,
+    ManagerProfileSerializer,
     UserSerializer,
 )
 
@@ -72,3 +75,8 @@ class ManagerAccountViewSet(RoleAccountViewSet):
         profile = user.manager_profile  # created by the post_save signal
         profile.created_by_admin = admin_of(self.request.user)
         profile.save(update_fields=["created_by_admin"])
+
+    @action(detail=False, methods=["get"], permission_classes=[IsManager])
+    def me(self, request):
+        """The logged-in Manager's own profile; never looked up by an id."""
+        return Response(ManagerProfileSerializer(request.user).data)

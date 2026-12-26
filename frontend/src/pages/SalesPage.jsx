@@ -8,6 +8,7 @@ import api, { getErrorMessage } from "../services/api";
 export default function SalesPage() {
   const { role } = useAuth();
   const canManage = role === "ADMIN" || role === "MANAGER";
+  const canDelete = role === "ADMIN";
 
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState("");
@@ -183,20 +184,20 @@ export default function SalesPage() {
                       View
                     </button>
                     {canManage && (
-                      <>
-                        <button
-                          className="btn btn-sm btn-outline-primary me-2"
-                          onClick={() => openForm(sale)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          className="btn btn-sm btn-outline-danger"
-                          onClick={() => setDeleteTarget(sale)}
-                        >
-                          Delete
-                        </button>
-                      </>
+                      <button
+                        className="btn btn-sm btn-outline-primary me-2"
+                        onClick={() => openForm(sale)}
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        className="btn btn-sm btn-outline-danger"
+                        onClick={() => setDeleteTarget(sale)}
+                      >
+                        Delete
+                      </button>
                     )}
                   </td>
                 </tr>

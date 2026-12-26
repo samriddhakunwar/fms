@@ -10,6 +10,7 @@ import DashboardLayout from "./layouts/DashboardLayout";
 import AccountList from "./pages/AccountList";
 import AdminDashboard from "./pages/AdminDashboard";
 import ManagerDashboard from "./pages/ManagerDashboard";
+import ManagerProfile from "./pages/ManagerProfile";
 import OrdersPage from "./pages/OrdersPage";
 import ProductList from "./pages/ProductList";
 import ReportsPage from "./pages/ReportsPage";
@@ -46,6 +47,7 @@ export default function App() {
               <Route path="sales" element={<SalesPage />} />
               <Route path="reports" element={<ReportsPage />} />
               <Route path="staff" element={<StaffList />} />
+              <Route path="profile" element={<ManagerProfile />} />
             </Route>
           </Route>
 
