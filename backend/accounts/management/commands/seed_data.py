@@ -245,7 +245,9 @@ class Command(BaseCommand):
         for number, sold_to, product_index, quantity, price, sold in SALES:
             if Sale.objects.filter(invoice_number=number).exists():
                 Sale.objects.filter(
-                    invoice_number=number, created_by_admin__isnull=True
+                    invoice_number=number,
+                    created_by_admin__isnull=True,
+                    created_by_manager__isnull=True,
                 ).update(created_by_admin=admin.admin_profile)
                 skip(f"Sale {number}")
                 continue

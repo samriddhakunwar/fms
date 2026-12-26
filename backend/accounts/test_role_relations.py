@@ -307,7 +307,7 @@ class ProductTests(RoleTestCase):
         self.assertFalse(ActivityLog.objects.filter(action=ActivityLog.Action.VIEW).exists())
 
 
-# Admin <-> Sale -----------------------------------------------------------
+# Admin / Manager <-> Sale -----------------------------------------------------------
 class SaleTests(RoleTestCase):
     def test_sale_and_its_deletion_log_sale_and_return(self):
         second_admin = User.objects.create_user(
@@ -354,18 +354,48 @@ class SaleTests(RoleTestCase):
         self.assertEqual(sale.created_by_admin, self.admin_profile)
         self.assertEqual(sale.updated_by_admin, second_admin.admin_profile)
 
-    def test_manager_cannot_create_or_edit_a_sale_but_viewing_is_logged(self):
+    def test_manager_creating_a_sale_is_credited(self):
+        self.login(self.manager)
+        response = self.post_sale(3)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["created_by_manager"], self.manager_profile.pk)
+        self.assertIsNone(response.data["created_by_admin"])
+        self.assertEqual(response.data["created_by_name"], "manager_user")
+        self.assertIsNone(response.data["updated_by_name"])
+
+        sale = Sale.objects.get(pk=response.data["id"])
+        self.assertEqual(
+            (sale.created_by_admin, sale.created_by_manager), (None, self.manager_profile)
+        )
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.quantity_in_stock, 47)
+        sold = self.movements().get()
+        self.assertEqual((sold.quantity_change, sold.sale), (-3, sale))
+        self.assertEqual((sold.admin, sold.manager), (None, self.manager_profile))
+
+    def test_updated_by_follows_the_last_editor(self):
+        self.login(self.admin)
+        url = reverse("sale-detail", args=[self.post_sale().data["id"]])
+        for user, admin, manager in (
+            (self.manager, None, self.manager_profile),
+            (self.admin, self.admin_profile, None),
+            (self.manager, None, self.manager_profile),
+        ):
+            self.login(user)
+            response = self.client.patch(url, {"sold_to": "Himalaya"}, format="json")
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(response.data["updated_by_name"], user.username)
+            sale = Sale.objects.get()
+            self.assertEqual((sale.updated_by_admin, sale.updated_by_manager), (admin, manager))
+            self.assertEqual(
+                (sale.created_by_admin, sale.created_by_manager), (self.admin_profile, None)
+            )
+
+    def test_manager_viewing_sales_is_logged(self):
         self.login(self.admin)
         sale_id = self.post_sale().data["id"]
 
         self.login(self.manager)
-        self.assertEqual(self.post_sale().status_code, status.HTTP_403_FORBIDDEN)
-        response = self.client.patch(
-            reverse("sale-detail", args=[sale_id]), {"sold_to": "X"}, format="json"
-        )
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertEqual(Sale.objects.count(), 1)
-
         self.client.get(reverse("sale-list"))
         self.client.get(reverse("sale-detail", args=[sale_id]))
         views = ActivityLog.objects.filter(user=self.manager, action=ActivityLog.Action.VIEW)
@@ -387,19 +417,46 @@ class SaleTests(RoleTestCase):
             [("SALE_RETURN", self.admin_profile.pk), ("SALE", self.admin_profile.pk)],
         )
 
-    def test_fulfilling_an_order_sets_the_sales_created_by_admin(self):
-        order = Order.objects.create(order_number="ORD-1", customer_name="Shyam Pvt. Ltd.")
-        OrderItem.objects.create(
-            order=order, product=self.product, quantity=4, unit_price=Decimal("500.00")
+    def test_stock_rows_outside_a_request_fall_back_to_the_recording_manager(self):
+        sale = Sale.objects.create(
+            invoice_number="INV-X", sold_to="Walk-in", created_by_manager=self.manager_profile
         )
-        order.recalculate_total()
+        SaleItem(
+            sale=sale, product=self.product, quantity=2, unit_price=Decimal("500.00")
+        ).save()
+        sale.delete()
+        self.assertEqual(
+            list(self.movements().values_list("movement_type", "admin", "manager")),
+            [
+                ("SALE_RETURN", None, self.manager_profile.pk),
+                ("SALE", None, self.manager_profile.pk),
+            ],
+        )
 
-        self.login(self.admin)
-        response = self.client.post(reverse("order-fulfil", args=[order.pk]))
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        sale = Sale.objects.get(order=order)
-        self.assertEqual(sale.created_by_admin, self.admin_profile)
-        self.assertEqual(self.movements().get().admin, self.admin_profile)
+    def test_fulfilling_an_order_credits_the_sale_to_whoever_fulfilled_it(self):
+        for user, admin, manager in (
+            (self.admin, self.admin_profile, None),
+            (self.manager, None, self.manager_profile),
+        ):
+            # Taken by the other role, so the credit can't come from the order.
+            order = Order.objects.create(
+                order_number=f"ORD-{user.pk}",
+                customer_name="Shyam Pvt. Ltd.",
+                created_by_admin=None if admin else self.admin_profile,
+                created_by_manager=None if manager else self.manager_profile,
+            )
+            OrderItem.objects.create(
+                order=order, product=self.product, quantity=4, unit_price=Decimal("500.00")
+            )
+            order.recalculate_total()
+
+            self.login(user)
+            response = self.client.post(reverse("order-fulfil", args=[order.pk]))
+            self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+            sale = Sale.objects.get(order=order)
+            self.assertEqual((sale.created_by_admin, sale.created_by_manager), (admin, manager))
+            movement = self.movements(sale=sale).get()
+            self.assertEqual((movement.admin, movement.manager), (admin, manager))
 
 
 # Admin / Manager <-> customer_order ----------------------------------------
@@ -558,6 +615,18 @@ class OneRoleConstraintTests(TestCase):
             lambda: Order.objects.create(
                 order_number="O1", customer_name="C",
                 created_by_admin=self.admin, created_by_manager=self.manager,
+            )
+        )
+        self.assertRejected(
+            lambda: Sale.objects.create(
+                invoice_number="S1", sold_to="C",
+                created_by_admin=self.admin, created_by_manager=self.manager,
+            )
+        )
+        self.assertRejected(
+            lambda: Sale.objects.create(
+                invoice_number="S2", sold_to="C",
+                updated_by_admin=self.admin, updated_by_manager=self.manager,
             )
         )
         self.assertRejected(

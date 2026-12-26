@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from fms.actor import admin_of
+from fms.actor import stamp
 
 from .forms import SaleItemAdminForm
 from .models import Sale, SaleItem
@@ -26,9 +26,10 @@ class SaleAdmin(admin.ModelAdmin):
         "total_amount",
         "sale_date",
         "created_by_admin",
+        "created_by_manager",
     )
 
-    list_select_related = ("order", "created_by_admin__user")
+    list_select_related = ("order", "created_by_admin__user", "created_by_manager__user")
     list_display_links = ("invoice_number",)
     list_filter = ("sale_date",)
     search_fields = ("invoice_number", "sold_to")
@@ -38,7 +39,9 @@ class SaleAdmin(admin.ModelAdmin):
         "sale_date",
         "total_amount",
         "created_by_admin",
+        "created_by_manager",
         "updated_by_admin",
+        "updated_by_manager",
     )
 
     raw_id_fields = ("order",)
@@ -53,7 +56,9 @@ class SaleAdmin(admin.ModelAdmin):
                     "order",
                     "sale_date",
                     "created_by_admin",
+                    "created_by_manager",
                     "updated_by_admin",
+                    "updated_by_manager",
                 ),
             },
         ),
@@ -69,7 +74,7 @@ class SaleAdmin(admin.ModelAdmin):
     )
 
     def save_model(self, request, obj, form, change):
-        setattr(obj, "updated_by_admin" if change else "created_by_admin", admin_of(request.user))
+        stamp(obj, request.user, "updated_by_" if change else "created_by_")
         super().save_model(request, obj, form, change)
 
 

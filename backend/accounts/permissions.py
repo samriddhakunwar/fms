@@ -25,6 +25,8 @@ class IsStaff(BasePermission):
 
 
 class IsAdminOrManager(BasePermission):
+    """Full access for both roles: orders, sales, stock changes, reports."""
+
     message = "Only Admin or Manager users may perform this action."
 
     def has_permission(self, request, view):
@@ -42,6 +44,8 @@ class IsAdminOrManagerOrStaffReadOnly(BasePermission):
 
 
 class IsAdminOrManagerReadOnly(BasePermission):
+    """Admin full access, Manager view-only: Staff records."""
+
     message = "Managers may only view this, not change it."
 
     def has_permission(self, request, view):
@@ -49,13 +53,3 @@ class IsAdminOrManagerReadOnly(BasePermission):
         if role == User.Role.ADMIN:
             return True
         return role == User.Role.MANAGER and request.method in SAFE_METHODS
-
-
-class IsAdminOrManagerNoUpdate(BasePermission):
-    message = "Managers may not update orders."
-
-    def has_permission(self, request, view):
-        role = _role(request)
-        if role == User.Role.ADMIN:
-            return True
-        return role == User.Role.MANAGER and request.method not in ("PUT", "PATCH")

@@ -42,17 +42,17 @@
 --     `stock_movement`.`manager_id` -> `manager`       (stock_movement_one_role)
 --     `stock_movement`.`product_id` -> `product` (CASCADE), `sale_id` -> `sale`
 --
---   Admin: add / view / update / delete orders;
---   Manager: add / view / delete orders
+--   Admin, Manager: add / view / update / delete / fulfil orders
 --     `customer_order`.`created_by_admin_id` -> `admin`,
 --     `customer_order`.`created_by_manager_id` -> `manager`
 --                                     (customer_order_created_by_one_role)
 --     (replaces the old created_by_id -> `user`; orders/0004 copied it by role)
 --
---   Admin: add / view / update / delete sales   (Manager: view only, so no
---   manager FK on sale)
---     `sale`.`created_by_admin_id` -> `admin`
---     `sale`.`updated_by_admin_id` -> `admin`
+--   Admin, Manager: add / view / update / delete sales
+--     `sale`.`created_by_admin_id` -> `admin`,
+--     `sale`.`created_by_manager_id` -> `manager`      (sale_created_by_one_role)
+--     `sale`.`updated_by_admin_id` -> `admin`,
+--     `sale`.`updated_by_manager_id` -> `manager`      (sale_updated_by_one_role)
 --
 --   Admin, Manager: generate sales reports
 --     `sales_report`.`admin_id` -> `admin`,
@@ -63,7 +63,7 @@
 --     `staff`.`manager_id` -> `manager` (who each staff member reports to)
 --     `activity_log` VIEW rows, target 'staff'
 --
---   Manager: view sales records only
+--   Manager: views of sales records are logged
 --     `activity_log` VIEW rows, target 'sale'
 --
 --   Staff: view their own employee profile
@@ -393,14 +393,22 @@ CREATE TABLE `sale` (
   `order_id` bigint DEFAULT NULL,
   `created_by_admin_id` bigint DEFAULT NULL,
   `updated_by_admin_id` bigint DEFAULT NULL,
+  `created_by_manager_id` bigint DEFAULT NULL,
+  `updated_by_manager_id` bigint DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `invoice_number` (`invoice_number`),
   UNIQUE KEY `order_id` (`order_id`),
   KEY `sale_created_by_admin_id_a1dd1e31_fk_admin_id` (`created_by_admin_id`),
   KEY `sale_updated_by_admin_id_3f1fe7e0_fk_admin_id` (`updated_by_admin_id`),
+  KEY `sale_created_by_manager_id_90996201_fk_manager_id` (`created_by_manager_id`),
+  KEY `sale_updated_by_manager_id_ed4db115_fk_manager_id` (`updated_by_manager_id`),
   CONSTRAINT `sale_created_by_admin_id_a1dd1e31_fk_admin_id` FOREIGN KEY (`created_by_admin_id`) REFERENCES `admin` (`id`),
+  CONSTRAINT `sale_created_by_manager_id_90996201_fk_manager_id` FOREIGN KEY (`created_by_manager_id`) REFERENCES `manager` (`id`),
   CONSTRAINT `sale_order_id_269295d8_fk_customer_order_id` FOREIGN KEY (`order_id`) REFERENCES `customer_order` (`id`),
-  CONSTRAINT `sale_updated_by_admin_id_3f1fe7e0_fk_admin_id` FOREIGN KEY (`updated_by_admin_id`) REFERENCES `admin` (`id`)
+  CONSTRAINT `sale_updated_by_admin_id_3f1fe7e0_fk_admin_id` FOREIGN KEY (`updated_by_admin_id`) REFERENCES `admin` (`id`),
+  CONSTRAINT `sale_updated_by_manager_id_ed4db115_fk_manager_id` FOREIGN KEY (`updated_by_manager_id`) REFERENCES `manager` (`id`),
+  CONSTRAINT `sale_created_by_one_role` CHECK (((`created_by_admin_id` is null) or (`created_by_manager_id` is null))),
+  CONSTRAINT `sale_updated_by_one_role` CHECK (((`updated_by_admin_id` is null) or (`updated_by_manager_id` is null)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `sale_item` (
@@ -430,7 +438,7 @@ CREATE TABLE `sales_report` (
   `start_date` date NOT NULL,
   `end_date` date NOT NULL,
   `sales_count` int unsigned NOT NULL,
-  `items_sold` int unsigned NOT NULL,3
+  `items_sold` int unsigned NOT NULL,
   `total_revenue` decimal(14,2) NOT NULL,
   `generated_at` datetime(6) NOT NULL,
   `admin_id` bigint DEFAULT NULL,

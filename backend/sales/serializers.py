@@ -30,8 +30,8 @@ class SaleSerializer(serializers.ModelSerializer):
     order_number = serializers.CharField(
         source="order.order_number", read_only=True, default=None
     )
-    created_by_name = serializers.StringRelatedField(source="created_by_admin")
-    updated_by_name = serializers.StringRelatedField(source="updated_by_admin")
+    created_by_name = serializers.CharField(read_only=True)
+    updated_by_name = serializers.CharField(read_only=True)
 
     class Meta:
         model = Sale
@@ -46,8 +46,10 @@ class SaleSerializer(serializers.ModelSerializer):
             "items",
             "items_input",
             "created_by_admin",
+            "created_by_manager",
             "created_by_name",
             "updated_by_admin",
+            "updated_by_manager",
             "updated_by_name",
         ]
         read_only_fields = [
@@ -59,7 +61,9 @@ class SaleSerializer(serializers.ModelSerializer):
             "order_number",
             "items",
             "created_by_admin",
+            "created_by_manager",
             "updated_by_admin",
+            "updated_by_manager",
         ]
 
     def validate_items_input(self, value):
@@ -95,8 +99,7 @@ class SaleSerializer(serializers.ModelSerializer):
         with transaction.atomic():
             sale = Sale.objects.create(
                 invoice_number=unique_number(Sale, "invoice_number", "INV"),
-                sold_to=validated_data["sold_to"],
-                created_by_admin=validated_data.get("created_by_admin"),
+                **validated_data,
             )
             self._write_items(sale, items_data)
 

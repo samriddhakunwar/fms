@@ -4,10 +4,10 @@ from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from accounts.permissions import IsAdminOrManagerReadOnly
+from accounts.permissions import IsAdminOrManager
 from accounts.activity import ViewLoggingMixin
 from accounts.models import User
-from fms.actor import ActorMixin, admin_of
+from fms.actor import ActorMixin, role_fields
 from fms.dates import day_range_filter, filter_days, parse_day_param
 from fms.search import PrefixSearchFilter
 
@@ -17,12 +17,16 @@ from .serializers import SaleSerializer
 
 class SaleViewSet(ActorMixin, ViewLoggingMixin, viewsets.ModelViewSet):
     queryset = Sale.objects.prefetch_related("items__product").select_related(
-        "order", "created_by_admin__user", "updated_by_admin__user"
+        "order",
+        "created_by_admin__user",
+        "created_by_manager__user",
+        "updated_by_admin__user",
+        "updated_by_manager__user",
     )
     view_log_target = "sale"
     view_log_roles = (User.Role.MANAGER,)
     serializer_class = SaleSerializer
-    permission_classes = [IsAdminOrManagerReadOnly]
+    permission_classes = [IsAdminOrManager]
     filter_backends = [PrefixSearchFilter]
     search_fields = ["invoice_number", "sold_to", "order__order_number"]
 
@@ -35,10 +39,10 @@ class SaleViewSet(ActorMixin, ViewLoggingMixin, viewsets.ModelViewSet):
         return filter_days(queryset, params, "sale_date")
 
     def perform_create(self, serializer):
-        serializer.save(created_by_admin=admin_of(self.request.user))
+        serializer.save(**role_fields(self.request.user, "created_by_"))
 
     def perform_update(self, serializer):
-        serializer.save(updated_by_admin=admin_of(self.request.user))
+        serializer.save(**role_fields(self.request.user, "updated_by_"))
 
     @action(detail=False, methods=["get"])
     def summary(self, request):

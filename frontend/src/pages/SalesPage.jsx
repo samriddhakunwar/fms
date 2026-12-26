@@ -7,7 +7,7 @@ import api, { getErrorMessage } from "../services/api";
 
 export default function SalesPage() {
   const { role } = useAuth();
-  const canManage = role === "ADMIN";
+  const canManage = role === "ADMIN" || role === "MANAGER";
 
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState("");

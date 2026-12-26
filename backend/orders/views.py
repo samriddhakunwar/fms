@@ -5,8 +5,8 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from accounts.permissions import IsAdmin, IsAdminOrManagerNoUpdate
-from fms.actor import ActorMixin, admin_of, role_fields
+from accounts.permissions import IsAdminOrManager
+from fms.actor import ActorMixin, role_fields
 from fms.dates import filter_days
 from fms.numbers import unique_number
 from fms.search import PrefixSearchFilter
@@ -24,7 +24,7 @@ class OrderViewSet(ActorMixin, viewsets.ModelViewSet):
         "sale", "created_by_admin__user", "created_by_manager__user"
     )
     serializer_class = OrderSerializer
-    permission_classes = [IsAdminOrManagerNoUpdate]
+    permission_classes = [IsAdminOrManager]
     filter_backends = [PrefixSearchFilter]
     search_fields = ["order_number", "customer_name", "status"]
 
@@ -56,7 +56,7 @@ class OrderViewSet(ActorMixin, viewsets.ModelViewSet):
             )
         )
 
-    @action(detail=True, methods=["post"], permission_classes=[IsAdmin])
+    @action(detail=True, methods=["post"])
     def fulfil(self, request, pk=None):
         order = self.get_object()
 
@@ -84,7 +84,7 @@ class OrderViewSet(ActorMixin, viewsets.ModelViewSet):
                     invoice_number=unique_number(Sale, "invoice_number", "INV"),
                     sold_to=order.customer_name,
                     order=order,
-                    created_by_admin=admin_of(request.user),
+                    **role_fields(request.user, "created_by_"),
                 )
                 # Deducts stock; raises ValueError on a shortfall.
                 sale.add_items((i.product, i.quantity, i.unit_price) for i in items)

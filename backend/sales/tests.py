@@ -277,44 +277,49 @@ class SaleApiTests(APITestCase):
         self.chair.refresh_from_db()
         self.assertEqual(self.chair.quantity_in_stock, 45)
 
-    def test_manager_can_read_sales_but_never_write_them(self):
-        self._login_admin()
-        sale_id = self._record_sale()
-        self.client.logout()
-
-        manager = User.objects.create_user(
-            username="manager_user",
-            password=self.password,
-            role=User.Role.MANAGER,
+    def test_manager_can_read_create_edit_and_delete_sales(self):
+        User.objects.create_user(
+            username="manager_user", password=self.password, role=User.Role.MANAGER
         )
-        self.client.login(username=manager.username, password=self.password)
+        self.client.login(username="manager_user", password=self.password)
 
-        self.assertEqual(
-            self.client.get(reverse("sale-list")).status_code, status.HTTP_200_OK
-        )
+        sale_id = self._record_sale(quantity=5)
+        self.assertEqual(len(self.client.get(reverse("sale-list")).data), 1)
+        url = reverse("sale-detail", args=[sale_id])
 
-        create = self.client.post(
-            reverse("sale-list"),
+        response = self.client.put(
+            url,
             {
                 "sold_to": "Manager Ltd.",
-                "items_input": [{"product": self.chair.id, "quantity": 1}],
+                "items_input": [{"product": self.chair.id, "quantity": 2}],
             },
             format="json",
         )
-        self.assertEqual(create.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.chair.refresh_from_db()
+        self.assertEqual(self.chair.quantity_in_stock, 48)
 
-        for method in ("put", "patch"):
-            with self.subTest(method=method):
-                response = getattr(self.client, method)(
-                    reverse("sale-detail", args=[sale_id]),
-                    {"sold_to": "Manager Ltd."},
-                    format="json",
-                )
-                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        response = self.client.patch(url, {"sold_to": "Renamed Ltd."}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["sold_to"], "Renamed Ltd.")
 
-        delete = self.client.delete(reverse("sale-detail", args=[sale_id]))
-        self.assertEqual(delete.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertTrue(Sale.objects.filter(pk=sale_id).exists())
+        self.assertEqual(self.client.delete(url).status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Sale.objects.exists())
+        self.chair.refresh_from_db()
+        self.assertEqual(self.chair.quantity_in_stock, 50)
+
+    def test_employee_cannot_edit_or_delete_sales(self):
+        self._login_admin()
+        url = reverse("sale-detail", args=[self._record_sale()])
+        self.client.logout()
+        self.client.login(username="employee_user", password=self.password)
+        for response in (
+            self.client.put(url, {"sold_to": "X"}, format="json"),
+            self.client.patch(url, {"sold_to": "X"}, format="json"),
+            self.client.delete(url),
+        ):
+            self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(Sale.objects.count(), 1)
 
     def test_employee_cannot_even_read_sales(self):
         self.client.login(username="employee_user", password=self.password)

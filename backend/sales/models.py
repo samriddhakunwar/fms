@@ -5,6 +5,9 @@ from django.db.models.signals import post_delete, pre_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
+from fms.actor import get_current_actor, role_name
+from fms.constraints import at_most_one_role
+
 
 class Sale(models.Model):
     invoice_number = models.CharField(
@@ -43,8 +46,8 @@ class Sale(models.Model):
             "without it."
         ),
     )
-    # Only Admins record or change sales (Managers are view-only), so there
-    # is no Manager column here.
+    # Admins and Managers both record and change sales; at most one of each
+    # admin / manager pair is set.
     created_by_admin = models.ForeignKey(
         "accounts.AdminProfile",
         null=True,
@@ -53,9 +56,18 @@ class Sale(models.Model):
         related_name="sales_created",
         verbose_name="Recorded By (Admin)",
         help_text=(
-            "The Admin who recorded this sale. Empty for sales recorded before "
-            "this was tracked, or if that Admin was later deleted."
+            "The Admin who recorded this sale, if an Admin did. Empty for sales "
+            "recorded before this was tracked, or if that Admin was later deleted."
         ),
+    )
+    created_by_manager = models.ForeignKey(
+        "accounts.ManagerProfile",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="sales_created",
+        verbose_name="Recorded By (Manager)",
+        help_text="The Manager who recorded this sale, if a Manager did.",
     )
     updated_by_admin = models.ForeignKey(
         "accounts.AdminProfile",
@@ -64,24 +76,47 @@ class Sale(models.Model):
         on_delete=models.SET_NULL,
         related_name="sales_updated",
         verbose_name="Last Updated By (Admin)",
-        help_text="The Admin who last edited this sale.",
+        help_text="The Admin who last edited this sale, if an Admin did.",
+    )
+    updated_by_manager = models.ForeignKey(
+        "accounts.ManagerProfile",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="sales_updated",
+        verbose_name="Last Updated By (Manager)",
+        help_text="The Manager who last edited this sale, if a Manager did.",
     )
 
     items: "models.Manager[SaleItem]"
     created_by_admin_id: int | None
+    created_by_manager_id: int | None
     updated_by_admin_id: int | None
+    updated_by_manager_id: int | None
 
     class Meta:
         db_table = "sale"
         verbose_name = "Sale"
         verbose_name_plural = "Sales"
         ordering = ["-sale_date"]
+        constraints = [
+            at_most_one_role("created_by_admin", "created_by_manager", "sale_created_by_one_role"),
+            at_most_one_role("updated_by_admin", "updated_by_manager", "sale_updated_by_one_role"),
+        ]
 
     def __str__(self):
         return (
             f"Invoice #{self.invoice_number} — {self.sold_to} — "
             f"{self.total_amount} on {self.sale_date.strftime('%Y-%m-%d')}"
         )
+
+    @property
+    def created_by_name(self):
+        return role_name(self.created_by_admin, self.created_by_manager)
+
+    @property
+    def updated_by_name(self):
+        return role_name(self.updated_by_admin, self.updated_by_manager)
 
     def add_items(self, lines):
         """
@@ -145,13 +180,9 @@ class SaleItem(models.Model):
         )
 
     def _stock_actor(self):
-        """The request user, else the login of the Admin who recorded the sale."""
-        from fms.actor import get_current_actor
-
-        actor = get_current_actor()
-        if actor is None and self.sale.created_by_admin:
-            actor = self.sale.created_by_admin.user
-        return actor
+        """The request user, else the login of the Admin or Manager who recorded the sale."""
+        recorder = self.sale.created_by_admin or self.sale.created_by_manager
+        return get_current_actor() or (recorder.user if recorder else None)
 
     def _move_stock(self, product_id, change, requested):
         """

@@ -221,7 +221,7 @@ class OrderApiTests(APITestCase):
         response = self.client.get(reverse("order-list"))
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
-    # Updating — Admin only
+    # Updating — Admin and Manager
     def test_admin_can_update_order(self):
         order = self._create_order()
         self._login("admin_user")
@@ -239,31 +239,44 @@ class OrderApiTests(APITestCase):
         self.assertEqual(order.total_amount, Decimal("3000.00"))
         self.assertEqual(order.items.count(), 1)
 
-    def test_manager_cannot_update_order(self):
+    def test_manager_can_update_order(self):
         order = self._create_order()
         self._login("manager_user")
         for method in ("put", "patch"):
             with self.subTest(method=method):
                 response = getattr(self.client, method)(
                     reverse("order-detail", args=[order.id]),
-                    {"customer_name": "Sneaky Ltd."},
+                    {"customer_name": f"Renamed by {method}"},
                     format="json",
                 )
-                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        order.refresh_from_db()
-        self.assertEqual(order.customer_name, "Shyam Pvt. Ltd.")
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                order.refresh_from_db()
+                self.assertEqual(order.customer_name, f"Renamed by {method}")
+
+    def test_employee_cannot_update_or_fulfil_order(self):
+        order = self._create_order()
+        self._login("employee_user")
+        url = reverse("order-detail", args=[order.id])
+        for response in (
+            self.client.put(url, {"customer_name": "X"}, format="json"),
+            self.client.patch(url, {"customer_name": "X"}, format="json"),
+            self.client.post(reverse("order-fulfil", args=[order.id])),
+        ):
+            self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(Sale.objects.count(), 0)
 
     def test_fulfilled_order_cannot_be_edited(self):
         order = self._create_order()
         order.status = Order.Status.FULFILLED
         order.save(update_fields=["status"])
-        self._login("admin_user")
-        response = self.client.patch(
-            reverse("order-detail", args=[order.id]),
-            {"customer_name": "Too Late Ltd."},
-            format="json",
-        )
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        for username in ("admin_user", "manager_user"):
+            self._login(username)
+            response = self.client.patch(
+                reverse("order-detail", args=[order.id]),
+                {"customer_name": "Too Late Ltd."},
+                format="json",
+            )
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     # Deleting
     def test_admin_can_delete_order(self):
@@ -311,12 +324,15 @@ class OrderApiTests(APITestCase):
         self.assertEqual(sale.sold_to, order.customer_name)
         self.assertEqual(sale.total_amount, order.total_amount)
 
-    def test_manager_cannot_fulfil_order(self):
-        order = self._create_order()
+    def test_manager_can_fulfil_order(self):
+        order = self._create_order(quantity=4)
         self._login("manager_user")
         response = self.client.post(reverse("order-fulfil", args=[order.id]))
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertEqual(Sale.objects.count(), 0)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.FULFILLED)
+        self.chair.refresh_from_db()
+        self.assertEqual(self.chair.quantity_in_stock, 46)
 
     def test_fulfil_is_rejected_when_stock_is_short(self):
         order = self._create_order(quantity=999)

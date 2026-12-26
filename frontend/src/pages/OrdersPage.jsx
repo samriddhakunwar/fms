@@ -23,7 +23,7 @@ function todayISO() {
 
 export default function OrdersPage() {
   const { role } = useAuth();
-  const isAdmin = role === "ADMIN";
+  const canManage = role === "ADMIN" || role === "MANAGER";
 
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState("");
@@ -254,7 +254,7 @@ export default function OrdersPage() {
                       >
                         View
                       </button>
-                      {isAdmin && open && (
+                      {canManage && open && (
                         <button
                           className="btn btn-sm btn-outline-primary me-2"
                           onClick={() => openForm(order)}
@@ -262,7 +262,7 @@ export default function OrdersPage() {
                           Edit
                         </button>
                       )}
-                      {isAdmin && open && (
+                      {canManage && open && (
                         <button
                           className="btn btn-sm btn-outline-success me-2"
                           onClick={() => setFulfilTarget(order)}
