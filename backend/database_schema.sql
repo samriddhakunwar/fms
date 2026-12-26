@@ -18,7 +18,8 @@
 -- one row in `admin` / `manager`; `staff` is the employee (HR) table, linked
 -- one-to-one to a STAFF login through `staff`.`user_id` (UNIQUE).
 -- Who-did-what columns point at the ROLE table, not at `user`. Where an Admin
--- or a Manager may do the same thing there is one FK to each, and a CHECK
+-- or a Manager (or Staff, on the inventory tables) may do the same thing
+-- there is one FK to each, and a CHECK
 -- (`*_one_role`) allows at most one to be set. All of them are nullable and
 -- SET NULL on delete in Django, so removing an account never blocks on its
 -- history; NULL also means "recorded before this was tracked".
@@ -33,13 +34,16 @@
 --     `manager`.`created_by_admin_id` -> `admin`
 --     `staff`.`created_by_admin_id`   -> `admin`
 --
---   Admin, Manager: add / view / update / delete stock items and quantities
+--   Admin, Manager, Staff: add / view / update / delete stock items and quantities
 --     `product`.`created_by_admin_id` -> `admin`,
---     `product`.`created_by_manager_id` -> `manager`   (product_created_by_one_role)
+--     `product`.`created_by_manager_id` -> `manager`,
+--     `product`.`created_by_staff_id` -> `staff`       (product_created_by_one_role)
 --     `product`.`updated_by_admin_id` -> `admin`,
---     `product`.`updated_by_manager_id` -> `manager`   (product_updated_by_one_role)
+--     `product`.`updated_by_manager_id` -> `manager`,
+--     `product`.`updated_by_staff_id` -> `staff`       (product_updated_by_one_role)
 --     `stock_movement`.`admin_id` -> `admin`,
---     `stock_movement`.`manager_id` -> `manager`       (stock_movement_one_role)
+--     `stock_movement`.`manager_id` -> `manager`,
+--     `stock_movement`.`staff_id` -> `staff`           (stock_movement_one_role)
 --     `stock_movement`.`product_id` -> `product` (CASCADE), `sale_id` -> `sale`
 --
 --   Admin, Manager: add / view / update / delete / fulfil orders
@@ -70,8 +74,11 @@
 --     `staff`.`user_id` -> `user` (UNIQUE, one-to-one)
 --     `activity_log` VIEW rows, target 'staff'
 --
---   Staff: view inventory stock levels
---     `product`.`quantity_in_stock`, `activity_log` VIEW rows, target 'product'
+--   Staff: views of inventory are logged
+--     `activity_log` VIEW rows, target 'product'
+--
+--   Staff: view customer orders only
+--     `activity_log` VIEW rows, target 'order'
 --
 -- Run with:
 --   mysql -u root -p < database_schema.sql
@@ -297,24 +304,30 @@ CREATE TABLE `product` (
   `created_by_manager_id` bigint DEFAULT NULL,
   `updated_by_admin_id` bigint DEFAULT NULL,
   `updated_by_manager_id` bigint DEFAULT NULL,
+  `created_by_staff_id` bigint DEFAULT NULL,
+  `updated_by_staff_id` bigint DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `sku` (`sku`),
   KEY `product_created_by_admin_id_28bae7e1_fk_admin_id` (`created_by_admin_id`),
   KEY `product_created_by_manager_id_dcce9cc3_fk_manager_id` (`created_by_manager_id`),
   KEY `product_updated_by_admin_id_f217b439_fk_admin_id` (`updated_by_admin_id`),
   KEY `product_updated_by_manager_id_3181fb75_fk_manager_id` (`updated_by_manager_id`),
+  KEY `product_created_by_staff_id_c4e0e1e4_fk_staff_id` (`created_by_staff_id`),
+  KEY `product_updated_by_staff_id_99b17604_fk_staff_id` (`updated_by_staff_id`),
   CONSTRAINT `product_created_by_admin_id_28bae7e1_fk_admin_id` FOREIGN KEY (`created_by_admin_id`) REFERENCES `admin` (`id`),
   CONSTRAINT `product_created_by_manager_id_dcce9cc3_fk_manager_id` FOREIGN KEY (`created_by_manager_id`) REFERENCES `manager` (`id`),
+  CONSTRAINT `product_created_by_staff_id_c4e0e1e4_fk_staff_id` FOREIGN KEY (`created_by_staff_id`) REFERENCES `staff` (`id`),
   CONSTRAINT `product_updated_by_admin_id_f217b439_fk_admin_id` FOREIGN KEY (`updated_by_admin_id`) REFERENCES `admin` (`id`),
   CONSTRAINT `product_updated_by_manager_id_3181fb75_fk_manager_id` FOREIGN KEY (`updated_by_manager_id`) REFERENCES `manager` (`id`),
+  CONSTRAINT `product_updated_by_staff_id_99b17604_fk_staff_id` FOREIGN KEY (`updated_by_staff_id`) REFERENCES `staff` (`id`),
   CONSTRAINT `product_chk_1` CHECK ((`quantity_in_stock` >= 0)),
   CONSTRAINT `product_chk_2` CHECK ((`minimum_stock_level` >= 0)),
-  CONSTRAINT `product_created_by_one_role` CHECK (((`created_by_admin_id` is null) or (`created_by_manager_id` is null))),
-  CONSTRAINT `product_updated_by_one_role` CHECK (((`updated_by_admin_id` is null) or (`updated_by_manager_id` is null)))
+  CONSTRAINT `product_created_by_one_role` CHECK ((((`created_by_admin_id` is null) and (`created_by_manager_id` is null)) or ((`created_by_admin_id` is null) and (`created_by_staff_id` is null)) or ((`created_by_manager_id` is null) and (`created_by_staff_id` is null)))),
+  CONSTRAINT `product_updated_by_one_role` CHECK ((((`updated_by_admin_id` is null) and (`updated_by_manager_id` is null)) or ((`updated_by_admin_id` is null) and (`updated_by_staff_id` is null)) or ((`updated_by_manager_id` is null) and (`updated_by_staff_id` is null))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Ledger of every change to product.quantity_in_stock, credited to the
--- admin or manager who made it (at most one). sale_id links a SALE row to its
+-- admin, manager or staff member who made it (at most one). sale_id links a SALE row to its
 -- invoice and is set to NULL if the invoice is deleted; the SALE_RETURN rows
 -- written on delete name the invoice in `reason` instead.
 CREATE TABLE `stock_movement` (
@@ -328,17 +341,20 @@ CREATE TABLE `stock_movement` (
   `manager_id` bigint DEFAULT NULL,
   `product_id` bigint NOT NULL,
   `sale_id` bigint DEFAULT NULL,
+  `staff_id` bigint DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `stock_movement_admin_id_0c4ef19d_fk_admin_id` (`admin_id`),
   KEY `stock_movement_manager_id_f74d04b6_fk_manager_id` (`manager_id`),
   KEY `stock_movement_product_id_126b1c0d_fk_product_id` (`product_id`),
   KEY `stock_movement_sale_id_702cc30e_fk_sale_id` (`sale_id`),
+  KEY `stock_movement_staff_id_e3f05a5d_fk_staff_id` (`staff_id`),
   CONSTRAINT `stock_movement_admin_id_0c4ef19d_fk_admin_id` FOREIGN KEY (`admin_id`) REFERENCES `admin` (`id`),
   CONSTRAINT `stock_movement_manager_id_f74d04b6_fk_manager_id` FOREIGN KEY (`manager_id`) REFERENCES `manager` (`id`),
   CONSTRAINT `stock_movement_product_id_126b1c0d_fk_product_id` FOREIGN KEY (`product_id`) REFERENCES `product` (`id`),
   CONSTRAINT `stock_movement_sale_id_702cc30e_fk_sale_id` FOREIGN KEY (`sale_id`) REFERENCES `sale` (`id`),
+  CONSTRAINT `stock_movement_staff_id_e3f05a5d_fk_staff_id` FOREIGN KEY (`staff_id`) REFERENCES `staff` (`id`),
   CONSTRAINT `stock_movement_chk_1` CHECK ((`quantity_after` >= 0)),
-  CONSTRAINT `stock_movement_one_role` CHECK (((`admin_id` is null) or (`manager_id` is null)))
+  CONSTRAINT `stock_movement_one_role` CHECK ((((`admin_id` is null) and (`manager_id` is null)) or ((`admin_id` is null) and (`staff_id` is null)) or ((`manager_id` is null) and (`staff_id` is null))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- -------------------------------------------------------------------------

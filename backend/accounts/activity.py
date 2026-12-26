@@ -20,7 +20,7 @@ class ViewLoggingMixin(_ViewSetBase):
     """
     ViewSet mixin: a successful list/retrieve by one of view_log_roles writes
     an activity_log VIEW row for view_log_target. Covers Staff
-    viewing stock and Managers viewing staff and sales.
+    viewing stock and orders, and Managers viewing staff and sales.
     """
 
     view_log_target = ""

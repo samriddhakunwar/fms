@@ -1,6 +1,6 @@
 """
 Who is acting: the request user for code below the view, and helpers that turn
-a login into the Admin / Manager record it acts as.
+a login into the Admin / Manager / Staff record it acts as.
 
 SaleItem.save and its pre_delete signal log stock movements but never see the
 request (a queryset delete cannot take arguments), so views using ActorMixin
@@ -31,21 +31,38 @@ def manager_of(user):
     return getattr(user, "manager_profile", None)
 
 
-def role_fields(user, prefix=""):
-    """The <prefix>admin / <prefix>manager pair for a user; at most one is set."""
-    return {f"{prefix}admin": admin_of(user), f"{prefix}manager": manager_of(user)}
+def staff_of(user):
+    """The Staff record linked to a Staff login, or None (not Staff, or not linked)."""
+    # The role is checked because an account promoted out of Staff can still be
+    # linked to its old HR record.
+    if user is None or not user.is_authenticated or user.role != user.Role.STAFF:
+        return None
+    return getattr(user, "staff_profile", None)
 
 
-def stamp(obj, user, prefix):
-    """Set obj's <prefix>admin / <prefix>manager pair from user; returns the field names."""
-    fields = role_fields(user, prefix)
+def role_fields(user, prefix="", staff=False):
+    """
+    The <prefix>admin / <prefix>manager columns for a user; at most one is set.
+    staff=True adds <prefix>staff, for the tables Staff may change.
+    """
+    fields = {f"{prefix}admin": admin_of(user), f"{prefix}manager": manager_of(user)}
+    if staff:
+        fields[f"{prefix}staff"] = staff_of(user)
+    return fields
+
+
+def stamp(obj, user, prefix, staff=False):
+    """Set obj's role_fields() columns from user; returns the field names."""
+    fields = role_fields(user, prefix, staff)
     for field, profile in fields.items():
         setattr(obj, field, profile)
     return list(fields)
 
 
-def role_name(admin, manager):
-    """Display name of whichever of an admin / manager pair is set."""
+def role_name(admin, manager, staff=None):
+    """Display name of whichever of an admin / manager / staff group is set."""
+    if staff:
+        return staff.full_name  # str(staff) also carries designation and status
     profile = admin or manager
     return str(profile) if profile else None
 

@@ -215,11 +215,17 @@ class OrderApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data), 1)
 
-    def test_employee_cannot_list_orders(self):
-        self._create_order()
+    def test_employee_can_view_orders(self):
+        order = self._create_order()
         self._login("employee_user")
         response = self.client.get(reverse("order-list"))
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+        response = self.client.get(reverse("order-detail", args=[order.id]))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["customer_name"], order.customer_name)
+        response = self.client.get(reverse("order-summary"))
+        self.assertEqual(response.data["total_orders"], 1)
 
     # Updating — Admin and Manager
     def test_admin_can_update_order(self):

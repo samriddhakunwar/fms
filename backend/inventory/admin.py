@@ -53,8 +53,10 @@ class ProductAdmin(admin.ModelAdmin):
     readonly_fields = (
         "created_by_admin",
         "created_by_manager",
+        "created_by_staff",
         "updated_by_admin",
         "updated_by_manager",
+        "updated_by_staff",
         "created_at",
         "updated_at",
     )
@@ -96,8 +98,10 @@ class ProductAdmin(admin.ModelAdmin):
                 "fields": (
                     "created_by_admin",
                     "created_by_manager",
+                    "created_by_staff",
                     "updated_by_admin",
                     "updated_by_manager",
+                    "updated_by_staff",
                     "created_at",
                     "updated_at",
                 ),
@@ -108,7 +112,7 @@ class ProductAdmin(admin.ModelAdmin):
 
     @transaction.atomic
     def save_model(self, request, obj, form, change):
-        stamp(obj, request.user, "updated_by_" if change else "created_by_")
+        stamp(obj, request.user, "updated_by_" if change else "created_by_", staff=True)
         previous = 0
         if change:
             previous = (
@@ -167,10 +171,11 @@ class StockMovementAdmin(ReadOnlyAdmin):
         "quantity_after",
         "admin",
         "manager",
+        "staff",
         "sale",
         "reason",
     )
-    list_select_related = ("product", "admin__user", "manager__user", "sale")
+    list_select_related = ("product", "admin__user", "manager__user", "staff", "sale")
     list_filter = ("movement_type", "created_at")
     search_fields = ("product__product_name", "product__sku", "reason", "sale__invoice_number")
     ordering = ("-created_at", "-id")

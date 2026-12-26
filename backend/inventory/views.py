@@ -7,7 +7,7 @@ from rest_framework.response import Response
 
 from accounts.activity import ViewLoggingMixin
 from accounts.models import User
-from accounts.permissions import IsAdminOrManager, IsAdminOrManagerOrStaffReadOnly
+from accounts.permissions import IsAdminManagerOrStaff
 from fms.actor import role_fields, stamp
 from fms.search import PrefixSearchFilter
 
@@ -22,10 +22,12 @@ from .serializers import (
 ROLE_JOINS = (
     "created_by_admin__user",
     "created_by_manager__user",
+    "created_by_staff",
     "updated_by_admin__user",
     "updated_by_manager__user",
+    "updated_by_staff",
 )
-MOVEMENT_JOINS = ("product", "sale", "admin__user", "manager__user")
+MOVEMENT_JOINS = ("product", "sale", "admin__user", "manager__user", "staff")
 
 
 class ProductViewSet(ViewLoggingMixin, viewsets.ModelViewSet):
@@ -35,7 +37,7 @@ class ProductViewSet(ViewLoggingMixin, viewsets.ModelViewSet):
     view_log_target = "product"
     view_log_roles = (User.Role.STAFF,)
     serializer_class = ProductSerializer
-    permission_classes = [IsAdminOrManagerOrStaffReadOnly]
+    permission_classes = [IsAdminManagerOrStaff]
     filter_backends = [PrefixSearchFilter, filters.OrderingFilter]
     search_fields = ["product_name"]
     ordering_fields = ["product_name", "selling_price", "quantity_in_stock", "created_at"]
@@ -49,7 +51,7 @@ class ProductViewSet(ViewLoggingMixin, viewsets.ModelViewSet):
 
     @transaction.atomic
     def perform_create(self, serializer):
-        product = serializer.save(**role_fields(self.request.user, "created_by_"))
+        product = serializer.save(**role_fields(self.request.user, "created_by_", staff=True))
         StockMovement.record(
             product,
             product.quantity_in_stock,
@@ -66,7 +68,7 @@ class ProductViewSet(ViewLoggingMixin, viewsets.ModelViewSet):
             .values_list("quantity_in_stock", flat=True)
             .get(pk=serializer.instance.pk)
         )
-        product = serializer.save(**role_fields(self.request.user, "updated_by_"))
+        product = serializer.save(**role_fields(self.request.user, "updated_by_", staff=True))
         StockMovement.record(
             product,
             product.quantity_in_stock - previous,
@@ -90,7 +92,6 @@ class ProductViewSet(ViewLoggingMixin, viewsets.ModelViewSet):
     @action(
         detail=True,
         methods=["post"],
-        permission_classes=[IsAdminOrManager],
         url_path="adjust-stock",
     )
     def adjust_stock(self, request, pk=None):
@@ -115,7 +116,7 @@ class ProductViewSet(ViewLoggingMixin, viewsets.ModelViewSet):
                 )
 
             product.quantity_in_stock = new_quantity
-            stamped = stamp(product, request.user, "updated_by_")
+            stamped = stamp(product, request.user, "updated_by_", staff=True)
             product.save(update_fields=["quantity_in_stock", "updated_at", *stamped])
             movement = StockMovement.record(
                 product,
@@ -133,7 +134,7 @@ class ProductViewSet(ViewLoggingMixin, viewsets.ModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
-    @action(detail=True, methods=["get"], permission_classes=[IsAdminOrManager])
+    @action(detail=True, methods=["get"])
     def movements(self, request, pk=None):
         product = self.get_object()
         movements = product.stock_movements.select_related(*MOVEMENT_JOINS)
@@ -145,7 +146,7 @@ class StockMovementViewSet(viewsets.ReadOnlyModelViewSet):
 
     queryset = StockMovement.objects.select_related(*MOVEMENT_JOINS)
     serializer_class = StockMovementSerializer
-    permission_classes = [IsAdminOrManager]
+    permission_classes = [IsAdminManagerOrStaff]
 
     def get_queryset(self):
         queryset = super().get_queryset()

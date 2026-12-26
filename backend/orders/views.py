@@ -5,7 +5,9 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from accounts.permissions import IsAdminOrManager
+from accounts.activity import ViewLoggingMixin
+from accounts.models import User
+from accounts.permissions import IsAdminOrManager, IsAdminOrManagerOrStaffReadOnly
 from fms.actor import ActorMixin, role_fields
 from fms.dates import filter_days
 from fms.numbers import unique_number
@@ -17,14 +19,16 @@ from .models import Order
 from .serializers import OrderSerializer
 
 
-class OrderViewSet(ActorMixin, viewsets.ModelViewSet):
-    """Customer orders."""
+class OrderViewSet(ActorMixin, ViewLoggingMixin, viewsets.ModelViewSet):
+    """Customer orders. Admin and Manager manage them; Staff may only view."""
 
     queryset = Order.objects.prefetch_related("items__product").select_related(
         "sale", "created_by_admin__user", "created_by_manager__user"
     )
+    view_log_target = "order"
+    view_log_roles = (User.Role.STAFF,)
     serializer_class = OrderSerializer
-    permission_classes = [IsAdminOrManager]
+    permission_classes = [IsAdminOrManagerOrStaffReadOnly]
     filter_backends = [PrefixSearchFilter]
     search_fields = ["order_number", "customer_name", "status"]
 
@@ -56,7 +60,7 @@ class OrderViewSet(ActorMixin, viewsets.ModelViewSet):
             )
         )
 
-    @action(detail=True, methods=["post"])
+    @action(detail=True, methods=["post"], permission_classes=[IsAdminOrManager])
     def fulfil(self, request, pk=None):
         order = self.get_object()
 

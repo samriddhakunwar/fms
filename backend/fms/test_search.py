@@ -79,6 +79,6 @@ class PrefixSearchTests(APITestCase):
 
     def test_search_does_not_bypass_permissions(self):
         self.client.force_authenticate(self.staff_user)
-        for url in ("/api/staff/", "/api/users/", "/api/sales/", "/api/orders/"):
+        for url in ("/api/staff/", "/api/users/", "/api/sales/"):
             response = self.client.get(url, {"search": "r"})
             self.assertEqual(response.status_code, 403, url)

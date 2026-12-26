@@ -2,7 +2,7 @@ from typing import Callable
 
 from django.db import models
 
-from fms.actor import admin_of, manager_of, role_name
+from fms.actor import role_fields, role_name
 from fms.constraints import at_most_one_role
 
 
@@ -69,6 +69,15 @@ class Product(models.Model):
         verbose_name="Created By (Manager)",
         help_text="The Manager who added this product, if a Manager did.",
     )
+    created_by_staff = models.ForeignKey(
+        "employees.Staff",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="products_created",
+        verbose_name="Created By (Staff)",
+        help_text="The Staff member who added this product, if one did.",
+    )
     updated_by_admin = models.ForeignKey(
         "accounts.AdminProfile",
         null=True,
@@ -87,6 +96,15 @@ class Product(models.Model):
         verbose_name="Last Updated By (Manager)",
         help_text="The Manager who last edited this product, if a Manager did.",
     )
+    updated_by_staff = models.ForeignKey(
+        "employees.Staff",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="products_updated",
+        verbose_name="Last Updated By (Staff)",
+        help_text="The Staff member who last edited this product, if one did.",
+    )
     created_at = models.DateTimeField(
         auto_now_add=True,
         verbose_name="Created At",
@@ -98,8 +116,10 @@ class Product(models.Model):
 
     created_by_admin_id: int | None
     created_by_manager_id: int | None
+    created_by_staff_id: int | None
     updated_by_admin_id: int | None
     updated_by_manager_id: int | None
+    updated_by_staff_id: int | None
 
     class Meta:
         db_table = "product"
@@ -108,10 +128,16 @@ class Product(models.Model):
         ordering = ["product_name"]
         constraints = [
             at_most_one_role(
-                "created_by_admin", "created_by_manager", "product_created_by_one_role"
+                "created_by_admin",
+                "created_by_manager",
+                "product_created_by_one_role",
+                staff_field="created_by_staff",
             ),
             at_most_one_role(
-                "updated_by_admin", "updated_by_manager", "product_updated_by_one_role"
+                "updated_by_admin",
+                "updated_by_manager",
+                "product_updated_by_one_role",
+                staff_field="updated_by_staff",
             ),
         ]
 
@@ -120,11 +146,15 @@ class Product(models.Model):
 
     @property
     def created_by_name(self):
-        return role_name(self.created_by_admin, self.created_by_manager)
+        return role_name(
+            self.created_by_admin, self.created_by_manager, self.created_by_staff
+        )
 
     @property
     def updated_by_name(self):
-        return role_name(self.updated_by_admin, self.updated_by_manager)
+        return role_name(
+            self.updated_by_admin, self.updated_by_manager, self.updated_by_staff
+        )
 
     def is_low_stock(self) -> bool:
         return self.quantity_in_stock <= self.minimum_stock_level
@@ -195,6 +225,15 @@ class StockMovement(models.Model):
         verbose_name="Manager",
         help_text="The Manager who made this change, if a Manager did.",
     )
+    staff = models.ForeignKey(
+        "employees.Staff",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="stock_movements",
+        verbose_name="Staff",
+        help_text="The Staff member who made this change, if one did.",
+    )
     created_at = models.DateTimeField(
         auto_now_add=True,
         verbose_name="Created At",
@@ -202,6 +241,7 @@ class StockMovement(models.Model):
 
     admin_id: int | None
     manager_id: int | None
+    staff_id: int | None
     get_movement_type_display: Callable[[], str]
 
     class Meta:
@@ -210,7 +250,7 @@ class StockMovement(models.Model):
         verbose_name_plural = "Stock Movements"
         ordering = ["-created_at", "-id"]
         constraints = [
-            at_most_one_role("admin", "manager", "stock_movement_one_role"),
+            at_most_one_role("admin", "manager", "stock_movement_one_role", staff_field="staff"),
         ]
 
     def __str__(self):
@@ -221,14 +261,14 @@ class StockMovement(models.Model):
 
     @property
     def performed_by_name(self):
-        return role_name(self.admin, self.manager)
+        return role_name(self.admin, self.manager, self.staff)
 
     @classmethod
     def record(cls, product, change, movement_type, user=None, reason="", sale=None):
         """
         Log a change that has already been applied to product.quantity_in_stock,
-        crediting the user's Admin or Manager record. Zero changes are not
-        logged.
+        crediting the user's Admin, Manager or Staff record. Zero changes are
+        not logged.
         """
         if not change:
             return None
@@ -239,6 +279,5 @@ class StockMovement(models.Model):
             quantity_after=product.quantity_in_stock,
             reason=(reason or "")[:255],
             sale=sale,
-            admin=admin_of(user),
-            manager=manager_of(user),
+            **role_fields(user, staff=True),
         )

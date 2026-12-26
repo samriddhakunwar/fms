@@ -57,7 +57,7 @@ class ProductApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["sku"], "SKU-CHAIR")
 
-    def test_employee_cannot_create_product(self):
+    def test_employee_can_create_product(self):
         self.client.login(username="employee_user", password=self.password)
         response = self.client.post(
             reverse("product-list"),
@@ -69,16 +69,16 @@ class ProductApiTests(APITestCase):
                 "minimum_stock_level": 2,
             },
         )
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertEqual(Product.objects.count(), 1)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Product.objects.count(), 2)
 
-    def test_employee_cannot_delete_product(self):
+    def test_employee_can_delete_product(self):
         self.client.login(username="employee_user", password=self.password)
         response = self.client.delete(
             reverse("product-detail", args=[self.product.id])
         )
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertEqual(Product.objects.count(), 1)
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(Product.objects.count(), 0)
 
     def test_manager_can_list_products(self):
         self.client.login(username="manager_user", password=self.password)
@@ -122,13 +122,15 @@ class ProductApiTests(APITestCase):
         self.product.refresh_from_db()
         self.assertEqual(self.product.quantity_in_stock, 100)
 
-    def test_employee_cannot_update_product(self):
+    def test_employee_can_update_product(self):
         self.client.login(username="employee_user", password=self.password)
         response = self.client.patch(
             reverse("product-detail", args=[self.product.id]),
             {"quantity_in_stock": 100},
         )
-        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.quantity_in_stock, 100)
 
     def test_delete_product(self):
         self.client.login(username="admin_user", password=self.password)

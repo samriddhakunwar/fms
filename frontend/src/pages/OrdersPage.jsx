@@ -65,8 +65,8 @@ export default function OrdersPage() {
   };
 
   useEffect(() => {
-    loadProducts();
-  }, []);
+    if (canManage) loadProducts(); // Only the order form needs them.
+  }, [canManage]);
 
   const stockOf = (line) => productById(line.product)?.quantity_in_stock;
   // Lines may repeat a product, so compare its total across lines with the stock.
@@ -167,9 +167,11 @@ export default function OrdersPage() {
     <>
       <div className="page-head d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
         <h2 className="mb-0">Orders</h2>
-        <button className="btn btn-primary" onClick={() => openForm()}>
-          + New Order
-        </button>
+        {canManage && (
+          <button className="btn btn-primary" onClick={() => openForm()}>
+            + New Order
+          </button>
+        )}
       </div>
 
       <form className="row g-2 mb-3" onSubmit={(e) => e.preventDefault()}>
@@ -270,7 +272,7 @@ export default function OrdersPage() {
                           Fulfil
                         </button>
                       )}
-                      {order.status !== "FULFILLED" && (
+                      {canManage && order.status !== "FULFILLED" && (
                         <button
                           className="btn btn-sm btn-outline-danger"
                           onClick={() => setDeleteTarget(order)}

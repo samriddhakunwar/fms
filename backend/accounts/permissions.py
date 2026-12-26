@@ -25,7 +25,7 @@ class IsStaff(BasePermission):
 
 
 class IsAdminOrManager(BasePermission):
-    """Full access for both roles: orders, sales, stock changes, reports."""
+    """Full access for both roles: sales, reports, fulfilling orders."""
 
     message = "Only Admin or Manager users may perform this action."
 
@@ -33,8 +33,19 @@ class IsAdminOrManager(BasePermission):
         return _role(request) in (User.Role.ADMIN, User.Role.MANAGER)
 
 
+class IsAdminManagerOrStaff(BasePermission):
+    """Full access for every role: inventory (products and stock)."""
+
+    message = "Only Admin, Manager or Staff users may perform this action."
+
+    def has_permission(self, request, view):
+        return _role(request) in (User.Role.ADMIN, User.Role.MANAGER, User.Role.STAFF)
+
+
 class IsAdminOrManagerOrStaffReadOnly(BasePermission):
-    message = "Staff may only view inventory, not change it."
+    """Admin and Manager full access, Staff view-only: orders."""
+
+    message = "Staff may only view this, not change it."
 
     def has_permission(self, request, view):
         role = _role(request)

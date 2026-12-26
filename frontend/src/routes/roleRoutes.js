@@ -26,6 +26,7 @@ export const MANAGER_NAV = [
 export const STAFF_NAV = [
   { label: "Dashboard", path: "/staff-dashboard" },
   { label: "Inventory", path: "/staff-dashboard/inventory" },
+  { label: "Orders", path: "/staff-dashboard/orders" },
   { label: "My Profile", path: "/staff-dashboard/profile" },
 ];
 

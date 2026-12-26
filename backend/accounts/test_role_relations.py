@@ -54,6 +54,15 @@ class RoleTestCase(APITestCase):
         self.client.logout()
         self.client.login(username=user.username, password=PASSWORD)
 
+    def link_staff(self):
+        self.staff_record = Staff.objects.create(
+            full_name="Dan Worker",
+            user=self.staff_user,
+            designation="Operator",
+            joining_date=date(2024, 1, 1),
+            salary=1,
+        )
+
     def movements(self, **filters):
         return StockMovement.objects.filter(product=self.product, **filters)
 
@@ -159,7 +168,7 @@ class ManagerStaffTests(RoleTestCase):
         self.assertEqual((entry.target, entry.object_id), ("staff", record.pk))
 
 
-# Admin / Manager <-> Product + stock_movement -------------------------------
+# Admin / Manager / Staff <-> Product + stock_movement -------------------------------
 class ProductTests(RoleTestCase):
     def create_product(self, sku):
         return self.client.post(
@@ -276,24 +285,92 @@ class ProductTests(RoleTestCase):
         )
         self.assertEqual([row["quantity_change"] for row in response.data], [-4])
 
-    def test_staff_can_view_stock_but_not_change_it_and_views_are_logged(self):
+    def test_staff_creating_a_product_is_credited(self):
+        self.link_staff()
         self.login(self.staff_user)
-        self.assertEqual(self.client.get(reverse("product-list")).status_code, 200)
-        self.assertEqual(
-            self.client.get(reverse("product-detail", args=[self.product.pk])).status_code,
-            200,
-        )
-        forbidden = [
-            self.client.post(
-                reverse("product-adjust-stock", args=[self.product.pk]), {"quantity_change": 5}
-            ),
-            self.client.get(reverse("stock-movement-list")),
-            self.client.get(reverse("product-movements", args=[self.product.pk])),
-        ]
-        self.assertEqual({r.status_code for r in forbidden}, {status.HTTP_403_FORBIDDEN})
-        self.product.refresh_from_db()
-        self.assertEqual(self.product.quantity_in_stock, 50)
+        response = self.create_product("SKU-STAFF")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["created_by_staff"], self.staff_record.pk)
+        self.assertEqual(response.data["created_by_name"], "Dan Worker")
 
+        product = Product.objects.get(sku="SKU-STAFF")
+        self.assertEqual(product.created_by_staff, self.staff_record)
+        self.assertEqual((product.created_by_admin, product.created_by_manager), (None, None))
+        movement = product.stock_movements.get()
+        self.assertEqual(movement.movement_type, StockMovement.MovementType.STOCK_IN)
+        self.assertEqual(movement.quantity_change, 12)
+        self.assertEqual(
+            (movement.admin, movement.manager, movement.staff), (None, None, self.staff_record)
+        )
+
+    def test_staff_editing_stock_is_credited_and_replaces_the_last_editor(self):
+        self.link_staff()
+        url = reverse("product-detail", args=[self.product.pk])
+        self.login(self.manager)
+        self.client.patch(url, {"selling_price": "1.00"})
+        self.login(self.staff_user)
+        response = self.client.patch(url, {"quantity_in_stock": 42})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["updated_by_name"], "Dan Worker")
+
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.updated_by_staff, self.staff_record)
+        self.assertIsNone(self.product.updated_by_manager)
+        movement = self.movements().get()
+        self.assertEqual(movement.movement_type, StockMovement.MovementType.ADJUSTMENT)
+        self.assertEqual((movement.quantity_change, movement.staff), (-8, self.staff_record))
+
+        # And the other way round: the next Admin edit clears the staff column.
+        self.login(self.admin)
+        self.client.patch(url, {"selling_price": "2.00"})
+        self.product.refresh_from_db()
+        self.assertEqual(
+            (self.product.updated_by_admin, self.product.updated_by_staff),
+            (self.admin_profile, None),
+        )
+
+    def test_staff_can_adjust_stock_and_see_movements(self):
+        self.link_staff()
+        self.login(self.staff_user)
+        response = self.client.post(
+            reverse("product-adjust-stock", args=[self.product.pk]),
+            {"quantity_change": 5, "movement_type": "STOCK_IN"},
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["product"]["quantity_in_stock"], 55)
+        self.assertEqual(response.data["product"]["updated_by_staff"], self.staff_record.pk)
+        self.assertEqual(response.data["movement"]["staff"], self.staff_record.pk)
+        for url in (
+            reverse("stock-movement-list"),
+            reverse("product-movements", args=[self.product.pk]),
+        ):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(response.data[0]["performed_by_name"], "Dan Worker")
+
+    def test_staff_login_without_a_record_can_still_manage_products(self):
+        self.login(self.staff_user)
+        response = self.create_product("SKU-UNLINKED")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(response.data["created_by_name"])
+        product = Product.objects.get(sku="SKU-UNLINKED")
+        self.assertIsNone(product.created_by_staff)
+        self.assertIsNone(product.stock_movements.get().staff)
+
+    def test_promoted_staff_are_credited_by_their_new_role_only(self):
+        self.link_staff()  # the HR record stays linked after the promotion
+        self.staff_user.role = User.Role.MANAGER
+        self.staff_user.save()
+        self.login(self.staff_user)
+        response = self.create_product("SKU-PROMOTED")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(response.data["created_by_staff"])
+        self.assertIsNotNone(response.data["created_by_manager"])
+
+    def test_staff_views_of_products_are_logged(self):
+        self.login(self.staff_user)
+        self.client.get(reverse("product-list"))
+        self.client.get(reverse("product-detail", args=[self.product.pk]))
         views = ActivityLog.objects.filter(user=self.staff_user, action=ActivityLog.Action.VIEW)
         self.assertEqual(
             sorted(views.values_list("target", "object_id"), key=str),
@@ -483,6 +560,34 @@ class OrderTests(RoleTestCase):
             self.assertEqual(response.data["created_by"], user.pk)
             self.assertEqual(response.data["created_by_username"], user.username)
 
+    def test_staff_views_of_orders_are_logged_but_changes_are_refused(self):
+        order = Order.objects.create(order_number="ORD-1", customer_name="Ram Traders")
+        self.login(self.staff_user)
+        detail = reverse("order-detail", args=[order.pk])
+        for url in (reverse("order-list"), detail):
+            self.assertEqual(self.client.get(url).status_code, status.HTTP_200_OK)
+        for response in (
+            self.client.post(reverse("order-list"), {"customer_name": "X"}, format="json"),
+            self.client.put(detail, {"customer_name": "X"}, format="json"),
+            self.client.patch(detail, {"customer_name": "X"}, format="json"),
+            self.client.delete(detail),
+            self.client.post(reverse("order-fulfil", args=[order.pk])),
+        ):
+            self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        views = ActivityLog.objects.filter(user=self.staff_user, action=ActivityLog.Action.VIEW)
+        self.assertEqual(
+            sorted(views.values_list("target", "object_id"), key=str),
+            sorted([("order", None), ("order", order.pk)], key=str),
+        )
+
+    def test_staff_are_still_blocked_from_sales_and_reports(self):
+        self.login(self.staff_user)
+        for name in ("sale-list", "sale-summary", "report_sales", "report_sales_history"):
+            response = self.client.get(reverse(name))
+            self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, name)
+        self.assertEqual(self.post_sale().status_code, status.HTTP_403_FORBIDDEN)
+
 
 # Admin / Manager <-> sales_report ------------------------------------------
 class SalesReportTests(RoleTestCase):
@@ -639,6 +744,34 @@ class OneRoleConstraintTests(TestCase):
             lambda: SalesReport.objects.create(
                 start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), **both
             )
+        )
+
+    def test_staff_with_another_role_is_rejected(self):
+        staff = Staff.objects.create(
+            full_name="S", designation="Op", joining_date=date(2024, 1, 1), salary=1
+        )
+        roles = {"admin": self.admin, "manager": self.manager, "staff": staff}
+        for names in (("admin", "staff"), ("manager", "staff"), ("admin", "manager", "staff")):
+            picked = {name: roles[name] for name in names}
+            for prefix in ("created_by_", "updated_by_"):
+                with self.subTest(names=names, prefix=prefix):
+                    self.assertRejected(
+                        lambda: Product.objects.create(
+                            product_name="X", sku="X", selling_price=1,
+                            **{prefix + name: record for name, record in picked.items()},
+                        )
+                    )
+            with self.subTest(names=names, table="stock_movement"):
+                self.assertRejected(
+                    lambda: StockMovement.objects.create(
+                        product=self.product, movement_type="ADJUSTMENT",
+                        quantity_change=1, quantity_after=1, **picked,
+                    )
+                )
+        # Different roles may create and edit the same product.
+        Product.objects.create(
+            product_name="X", sku="X", selling_price=1,
+            created_by_staff=staff, updated_by_admin=self.admin,
         )
 
     def test_one_or_neither_is_accepted(self):

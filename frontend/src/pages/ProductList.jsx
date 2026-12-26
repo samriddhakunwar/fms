@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { ConfirmModal, FieldError, Modal, SearchInput, StatusRow } from "../components/ui";
-import { useAuth } from "../context/AuthContext";
 import useLiveList from "../hooks/useLiveList";
 import api, { formErrorsFrom, getErrorMessage } from "../services/api";
 
@@ -20,9 +19,6 @@ const STATUS_BADGE = {
 };
 
 export default function ProductList() {
-  const { role } = useAuth();
-  const canManage = role === "ADMIN" || role === "MANAGER";
-
   const [search, setSearch] = useState("");
   const {
     items: products,
@@ -101,11 +97,9 @@ export default function ProductList() {
     <>
       <div className="page-head d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
         <h2 className="mb-0">Inventory</h2>
-        {canManage && (
-          <button className="btn btn-primary" onClick={() => openForm()}>
-            + Add Product
-          </button>
-        )}
+        <button className="btn btn-primary" onClick={() => openForm()}>
+          + Add Product
+        </button>
       </div>
 
       <div className="row g-2 mb-3">
@@ -135,11 +129,11 @@ export default function ProductList() {
               <th>Stock</th>
               <th>Minimum Stock</th>
               <th>Status</th>
-              {canManage && <th>Actions</th>}
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
-            <StatusRow loading={loading} empty={products.length === 0} colSpan={canManage ? 7 : 6}>
+            <StatusRow loading={loading} empty={products.length === 0} colSpan={7}>
               {searching ? "No matching records found." : "No products found."}
             </StatusRow>
             {!loading &&
@@ -155,22 +149,20 @@ export default function ProductList() {
                     <td>
                       <span className={`badge ${badge.className}`}>{badge.label}</span>
                     </td>
-                    {canManage && (
-                      <td className="text-nowrap">
-                        <button
-                          className="btn btn-sm btn-outline-primary me-2"
-                          onClick={() => openForm(product)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          className="btn btn-sm btn-outline-danger"
-                          onClick={() => setDeleteTarget(product)}
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    )}
+                    <td className="text-nowrap">
+                      <button
+                        className="btn btn-sm btn-outline-primary me-2"
+                        onClick={() => openForm(product)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        className="btn btn-sm btn-outline-danger"
+                        onClick={() => setDeleteTarget(product)}
+                      >
+                        Delete
+                      </button>
+                    </td>
                   </tr>
                 );
               })}

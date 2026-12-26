@@ -53,6 +53,7 @@ export default function App() {
             <Route path="/staff-dashboard" element={<DashboardLayout navItems={STAFF_NAV} />}>
               <Route index element={<StaffDashboard />} />
               <Route path="inventory" element={<ProductList />} />
+              <Route path="orders" element={<OrdersPage />} />
               <Route path="profile" element={<StaffProfile />} />
             </Route>
           </Route>
